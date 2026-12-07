@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ADIN JWT Inspector — decode tokens locally, send them nowhere</title>
+<meta name="description" content="A private, offline JWT decoder and security checker. Paste a token, read its claims in plain words, spot risky settings. Nothing leaves your browser.">
+<style>
+  :root{
+    --bg:#0b1020; --panel:#121a30; --panel2:#0e1528; --line:#22304f;
+    --text:#e8eefc; --muted:#93a4c7; --accent:#4da3ff; --accent2:#37d99a;
+    --warn:#ffb454; --danger:#ff6b7a; --radius:16px;
+    --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1100px 500px at 80% -10%,#1b2c55 0,var(--bg) 55%);
+       color:var(--text);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .wrap{max-width:1180px;margin:0 auto;padding:28px 20px 40px}
+  header{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  .logo{width:46px;height:46px;border-radius:13px;background:linear-gradient(135deg,#2f7bff,#37d99a);
+        display:grid;place-items:center;font-weight:800;font-size:20px;color:#06101f}
+  h1{font-size:26px;margin:0;letter-spacing:.2px}
+  h1 span{color:var(--accent)}
+  .tag{color:var(--muted);margin:2px 0 0;font-size:14.5px}
+  .privacy{margin-left:auto;background:rgba(55,217,154,.12);border:1px solid rgba(55,217,154,.45);
+           color:#8ff0c8;border-radius:999px;padding:7px 14px;font-size:13.5px;font-weight:600}
+  .grid{display:grid;grid-template-columns:1fr 1.15fr;gap:18px;margin-top:22px}
+  @media(max-width:900px){.grid{grid-template-columns:1fr}.privacy{margin-left:0}}
+  .card{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--line);
+        border-radius:var(--radius);padding:18px}
+  .card h2{font-size:13px;text-transform:uppercase;letter-spacing:.14em;color:var(--muted);margin:0 0 12px}
+  textarea{width:100%;min-height:170px;resize:vertical;background:#0a0f1f;color:var(--text);
+           border:1px solid var(--line);border-radius:12px;padding:13px;font-family:var(--mono);
+           font-size:13px;line-height:1.6;word-break:break-all}
+  textarea:focus{outline:2px solid var(--accent);outline-offset:1px}
+  .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+  button{background:#1a2745;color:var(--text);border:1px solid var(--line);border-radius:10px;
+         padding:9px 16px;font-size:14px;font-weight:600;cursor:pointer}
+  button:hover{border-color:var(--accent)}
+  button.primary{background:linear-gradient(135deg,#2f7bff,#1f9d74);border:none;color:#fff}
+  .parts{font-family:var(--mono);font-size:12.5px;line-height:1.7;word-break:break-all;margin-top:14px}
+  .parts .p1{color:#ff8fa0}.parts .p2{color:#7cc4ff}.parts .p3{color:#8ff0c8}
+  .parts .dot{color:var(--muted)}
+  .legend{display:flex;gap:16px;font-size:12.5px;color:var(--muted);margin-top:8px;flex-wrap:wrap}
+  .dotc{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+  .status{display:flex;align-items:center;gap:12px;border-radius:12px;padding:13px 15px;
+          border:1px solid var(--line);background:#0a0f1f;margin-bottom:14px}
+  .status .big{font-size:18px;font-weight:750}
+  .status .sub{color:var(--muted);font-size:13.5px}
+  .badge{font-size:12px;font-weight:800;letter-spacing:.08em;border-radius:999px;padding:5px 11px;white-space:nowrap}
+  .badge.ok{background:rgba(55,217,154,.15);color:#8ff0c8;border:1px solid rgba(55,217,154,.5)}
+  .badge.bad{background:rgba(255,107,122,.14);color:#ffb3bc;border:1px solid rgba(255,107,122,.5)}
+  .badge.warn{background:rgba(255,180,84,.14);color:#ffd29a;border:1px solid rgba(255,180,84,.5)}
+  .badge.idle{background:#1a2745;color:var(--muted);border:1px solid var(--line)}
+  pre{background:#0a0f1f;border:1px solid var(--line);border-radius:12px;padding:13px 15px;
+      font-family:var(--mono);font-size:13px;line-height:1.65;overflow:auto;margin:0 0 14px}
+  .k{color:#7cc4ff}.s{color:#ffd29a}.n{color:#8ff0c8}.b{color:#ff8fa0}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:8px 9px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.1em}
+  td.claim{font-family:var(--mono);color:#7cc4ff;white-space:nowrap}
+  td.val{font-family:var(--mono);font-size:12.5px;word-break:break-all}
+  td.mean{color:var(--muted)}
+  .check{display:flex;gap:11px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;
+         margin-bottom:9px;background:#0a0f1f;font-size:14px}
+  .check .ic{font-weight:800;flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:13px}
+  .check.ok .ic{background:rgba(55,217,154,.18);color:#8ff0c8}
+  .check.warn .ic{background:rgba(255,180,84,.18);color:#ffd29a}
+  .check.danger .ic{background:rgba(255,107,122,.18);color:#ffb3bc}
+  .check small{display:block;color:var(--muted);margin-top:1px}
+  .empty{color:var(--muted);font-size:14.5px}
+  .stack{display:grid;gap:18px}
+  footer{margin-top:26px;color:var(--muted);font-size:13.5px;text-align:center}
+  footer a{color:var(--accent);text-decoration:none}
+  .note{font-size:13px;color:var(--muted);margin-top:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">A</div>
+    <div>
+      <h1>ADIN <span>JWT Inspector</span></h1>
+      <p class="tag">Paste a JSON Web Token. Read it in plain words. Spot the risky settings.</p>
+    </div>
+    <div class="privacy">🔒 100% local — your token never leaves this page</div>
+  </header>
+
+  <div class="grid">
+    <section class="card">
+      <h2>1 · Your token</h2>
+      <textarea id="token" spellcheck="false" placeholder="Paste a JWT here — it looks like eyJhbGciOi… . eyJzdWIiOi… . signature"></textarea>
+      <div class="row">
+        <button class="primary" id="sample">Try a sample token</button>
+        <button id="clear">Clear</button>
+        <button id="copyPayload">Copy payload JSON</button>
+      </div>
+      <div class="parts" id="parts"></div>
+      <div class="legend">
+        <span><span class="dotc" style="background:#ff8fa0"></span>Header — how it was signed</span>
+        <span><span class="dotc" style="background:#7cc4ff"></span>Payload — the claims</span>
+        <span><span class="dotc" style="background:#8ff0c8"></span>Signature — proof it wasn't changed</span>
+      </div>
+      <p class="note">Decoding is not verifying. Anyone can read a JWT's payload — that's normal.
+      Only the server, holding the secret key, can check the signature. Never put passwords
+      or secrets inside a token.</p>
+    </section>
+
+    <div class="stack">
+      <section class="card">
+        <h2>2 · Is it alive?</h2>
+        <div class="status">
+          <span class="badge idle" id="statusBadge">WAITING</span>
+          <div>
+            <div class="big" id="statusBig">Paste a token to begin</div>
+            <div class="sub" id="statusSub">Expiry, issue time and lifetime will appear here.</div>
+          </div>
+        </div>
+        <div id="claims"><p class="empty">Claims will be explained one by one, in simple words.</p></div>
+      </section>
+
+      <section class="card">
+        <h2>3 · Decoded JSON</h2>
+        <pre id="headerJson">// header</pre>
+        <pre id="payloadJson">// payload</pre>
+      </section>
+
+      <section class="card">
+        <h2>4 · Security checks</h2>
+        <div id="checks"><p class="empty">Checks run automatically: unsigned tokens, missing expiry,
+        very long lifetimes, secrets hiding in claims, and more.</p></div>
+      </section>
+    </div>
+  </div>
+
+  <footer>Built by ADIN — <a href="https://adin-company.netlify.app">adin-company.netlify.app</a>
+  · Works offline in one file · No tracking, no uploads</footer>
+</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const CLAIM_MEANINGS = {
+  iss:"Issuer — who created this token",
+  sub:"Subject — who this token is about (usually a user id)",
+  aud:"Audience — who this token is meant for",
+  exp:"Expires — after this time the token must be rejected",
+  nbf:"Not before — the token is invalid before this time",
+  iat:"Issued at — when the token was created",
+  jti:"Token id — a unique id for this one token",
+  typ:"Type — what kind of token this is",
+  alg:"Algorithm — how the signature was made",
+  kid:"Key id — which server key signed it",
+  name:"Display name of the user",
+  email:"Email address stored in the token",
+  role:"Role / permission level stored in the token",
+  scope:"Permissions this token grants",
+  admin:"Admin flag stored in the token"
+};
+const SENSITIVE = ["password","passwd","secret","api_key","apikey","private_key","credit_card","card_number","ssn","pin"];
+
+function b64urlDecode(part){
+  let s = part.replace(/-/g,"+").replace(/_/g,"/");
+  while (s.length % 4) s += "=";
+  const bin = atob(s);
+  const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}
+function b64urlEncode(text){
+  const bytes = new TextEncoder().encode(text);
+  let bin = ""; bytes.forEach(b => bin += String.fromCharCode(b));
+  return btoa(bin).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
+function decodeJwt(raw){
+  const token = (raw || "").trim().replace(/^Bearer\s+/i,"");
+  const parts = token.split(".");
+  if (parts.length !== 3) throw new Error("A JWT has exactly 3 parts separated by dots. This has " + parts.length + ".");
+  const header  = JSON.parse(b64urlDecode(parts[0]));
+  const payload = JSON.parse(b64urlDecode(parts[1]));
+  return { token, parts, header, payload, signature: parts[2] };
+}
+function analyze(decoded, nowSec){
+  const { header, payload, signature } = decoded;
+  const checks = [];
+  const add = (level,title,detail) => checks.push({level,title,detail});
+
+  if (!header.alg) add("danger","No signing algorithm","The header has no alg. A server must reject this.");
+  else if (String(header.alg).toLowerCase() === "none")
+    add("danger","Unsigned token (alg: none)","Anyone can forge this token. Servers must never accept alg:none.");
+  else add("ok","Signed with " + header.alg,"The server still has to verify the signature with its key — decoding alone proves nothing.");
+
+  if (!signature) add("danger","Empty signature","There is nothing proving this token was not changed.");
+  else add("ok","Signature present (" + signature.length + " characters)","Only the key holder can verify it. This tool cannot, and does not pretend to.");
+
+  if (typeof payload.exp !== "number")
+    add("warn","No expiry (exp)","This token may live forever if stolen. Short-lived tokens are safer.");
+  else if (payload.exp <= nowSec)
+    add("danger","Token is expired","It expired " + ago(payload.exp, nowSec) + ". A correct server rejects it now.");
+  else add("ok","Expiry is set","It stops working " + ago(payload.exp, nowSec) + ".");
+
+  if (typeof payload.iat === "number" && typeof payload.exp === "number"){
+    const life = payload.exp - payload.iat;
+    if (life > 30*86400) add("warn","Very long lifetime: " + humanSpan(life),"Long-lived tokens give a thief a long window. Hours or days beat months.");
+    else add("ok","Lifetime: " + humanSpan(life),"A short lifetime limits damage if the token leaks.");
+  }
+  if (typeof payload.iat === "number" && payload.iat > nowSec + 300)
+    add("warn","Issued in the future","iat is ahead of your clock — check clock skew or a forged token.");
+  if (typeof payload.nbf === "number" && payload.nbf > nowSec)
+    add("warn","Not valid yet (nbf)","This token only becomes usable " + ago(payload.nbf, nowSec) + ".");
+  if (!payload.iss) add("warn","No issuer (iss)","The server cannot tell who minted this token.");
+  if (!payload.sub) add("warn","No subject (sub)","The token does not say who it belongs to.");
+
+  const found = Object.keys(payload).filter(k => SENSITIVE.includes(k.toLowerCase()));
+  if (found.length) add("danger","Sensitive data inside: " + found.join(", "),
+    "JWT payloads are readable by anyone. Secrets never belong in a token.");
+  else add("ok","No obvious secrets in the payload","Checked for password / secret / api_key style claims.");
+
+  if (header.kid && /(\.\.|[/\\])/.test(String(header.kid)))
+    add("warn","Suspicious key id (kid)","kid contains path characters — a classic key-confusion / path-traversal probe.");
+  return checks;
+}
+function humanSpan(sec){
+  sec = Math.abs(Math.round(sec));
+  if (sec < 60) return sec + "s";
+  if (sec < 3600) return Math.round(sec/60) + " min";
+  if (sec < 86400) return (sec/3600).toFixed(1).replace(/\.0$/,"") + " hours";
+  return (sec/86400).toFixed(1).replace(/\.0$/,"") + " days";
+}
+function ago(ts, nowSec){
+  const d = ts - nowSec;
+  return d >= 0 ? "in " + humanSpan(d) : humanSpan(d) + " ago";
+}
+function esc(s){ return String(s).replace(/[&<>"']/g, c =>
+  ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function highlight(obj){
+  return esc(JSON.stringify(obj,null,2)).replace(
+    /("(\\u[a-f0-9]{4}|\\[^u]|[^\\"])*")(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g,
+    m => {
+      if (m.startsWith('"')) return m.endsWith(":") || /":$/.test(m) ? '<span class="k">'+m+'</span>' : '<span class="s">'+m+'</span>';
+      if (/true|false|null/.test(m)) return '<span class="b">'+m+'</span>';
+      return '<span class="n">'+m+'</span>';
+    });
+}
+let current = null, timer = null;
+
+function render(){
+  const raw = $("token").value;
+  clearInterval(timer);
+  if (!raw.trim()){
+    current = null;
+    $("parts").innerHTML = "";
+    setStatus("idle","WAITING","Paste a token to begin","Expiry, issue time and lifetime will appear here.");
+    $("claims").innerHTML = '<p class="empty">Claims will be explained one by one, in simple words.</p>';
+    $("headerJson").textContent = "// header";
+    $("payloadJson").textContent = "// payload";
+    $("checks").innerHTML = '<p class="empty">Checks run automatically once a token is pasted.</p>';
+    return;
+  }
+  let d;
+  try { d = decodeJwt(raw); }
+  catch(e){
+    current = null;
+    setStatus("bad","NOT A JWT","This does not decode as a JWT", e.message);
+    $("parts").innerHTML = "";
+    return;
+  }
+  current = d;
+  $("parts").innerHTML =
+    '<span class="p1">'+esc(d.parts[0])+'</span><span class="dot">.</span>' +
+    '<span class="p2">'+esc(d.parts[1])+'</span><span class="dot">.</span>' +
+    '<span class="p3">'+esc(d.parts[2])+'</span>';
+  $("headerJson").innerHTML = highlight(d.header);
+  $("payloadJson").innerHTML = highlight(d.payload);
+  renderClaims(d);
+  const tick = () => { renderStatus(d); renderChecks(d); };
+  tick(); timer = setInterval(tick, 1000);
+}
+function setStatus(kind,badge,big,sub){
+  const b = $("statusBadge"); b.className = "badge " + kind; b.textContent = badge;
+  $("statusBig").textContent = big; $("statusSub").textContent = sub;
+}
+function renderStatus(d){
+  const now = Math.floor(Date.now()/1000), p = d.payload;
+  const fmt = ts => new Date(ts*1000).toLocaleString();
+  if (typeof p.exp === "number" && p.exp <= now)
+    setStatus("bad","EXPIRED","Expired " + ago(p.exp,now), "Expiry: " + fmt(p.exp) + " · A correct server rejects it now.");
+  else if (typeof p.nbf === "number" && p.nbf > now)
+    setStatus("warn","NOT YET VALID","Usable " + ago(p.nbf,now), "Not-before: " + fmt(p.nbf));
+  else if (typeof p.exp === "number")
+    setStatus("ok","IN DATE","Expires " + ago(p.exp,now),
+      "Expiry: " + fmt(p.exp) + (typeof p.iat==="number" ? " · Issued: " + fmt(p.iat) : "") +
+      " · Signature not verified (needs the server key).");
+  else
+    setStatus("warn","NO EXPIRY","No expiry date inside","This token carries no exp claim. Signature not verified (needs the server key).");
+}
+function renderClaims(d){
+  const rows = [];
+  const all = Object.assign({}, d.header, d.payload);
+  for (const [k,v] of Object.entries(all)){
+    let val = typeof v === "object" ? JSON.stringify(v) : String(v);
+    if (["exp","iat","nbf"].includes(k) && typeof v === "number")
+      val += "  →  " + new Date(v*1000).toLocaleString();
+    rows.push("<tr><td class='claim'>"+esc(k)+"</td><td class='val'>"+esc(val)+
+      "</td><td class='mean'>"+esc(CLAIM_MEANINGS[k] || "Custom claim from the issuing app")+"</td></tr>");
+  }
+  $("claims").innerHTML = "<table><tr><th>Claim</th><th>Value</th><th>What it means</th></tr>" +
+    rows.join("") + "</table>";
+}
+function renderChecks(d){
+  const icons = {ok:"✓", warn:"!", danger:"✕"};
+  $("checks").innerHTML = analyze(d, Math.floor(Date.now()/1000)).map(c =>
+    '<div class="check '+c.level+'"><div class="ic">'+icons[c.level]+'</div><div><strong>'+
+    esc(c.title)+'</strong><small>'+esc(c.detail)+'</small></div></div>').join("");
+}
+function sampleToken(){
+  const now = Math.floor(Date.now()/1000);
+  const header  = { alg:"HS256", typ:"JWT", kid:"adin-demo-key-1" };
+  const payload = { iss:"https://adin-company.netlify.app", sub:"user-1042",
+    name:"Demo User", role:"member", scope:"read:profile",
+    iat:now, nbf:now, exp:now + 2*3600, jti:"demo-" + now };
+  // Demo signature only — clearly not a real secret; this sample proves nothing.
+  return b64urlEncode(JSON.stringify(header)) + "." +
+         b64urlEncode(JSON.stringify(payload)) + "." +
+         b64urlEncode("demo-signature-not-a-real-secret");
+}
+$("token").addEventListener("input", render);
+$("sample").addEventListener("click", () => { $("token").value = sampleToken(); render(); });
+$("clear").addEventListener("click", () => { $("token").value = ""; render(); $("token").focus(); });
+$("copyPayload").addEventListener("click", async () => {
+  if (!current) return;
+  try { await navigator.clipboard.writeText(JSON.stringify(current.payload,null,2));
+        $("copyPayload").textContent = "Copied ✓";
+        setTimeout(() => $("copyPayload").textContent = "Copy payload JSON", 1400);
+  } catch(e){ /* clipboard unavailable — payload is visible to copy by hand */ }
+});
+if (new URLSearchParams(location.search).has("demo")){
+  $("token").value = sampleToken(); render();
+}
+window.__adinJwt = { decodeJwt, analyze, sampleToken };
+</script>
+</body>
+</html>
